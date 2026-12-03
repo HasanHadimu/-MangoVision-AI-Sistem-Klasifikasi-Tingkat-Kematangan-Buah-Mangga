@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MangoVision AI — Interactive Quality Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+
+        /* Animasi Laser Scanner saat AI Memproses Citra */
+        @keyframes scanLaser {
+            0% { top: 0%; opacity: 0.9; }
+            50% { top: 96%; opacity: 1; }
+            100% { top: 0%; opacity: 0.9; }
+        }
+        .scanner-line {
+            position: absolute;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: linear-gradient(90deg, transparent, #10b981, #34d399, #10b981, transparent);
+            box-shadow: 0 0 15px #10b981, 0 0 30px #10b981;
+            animation: scanLaser 1.6s ease-in-out infinite;
+        }
+
+        /* Before-After Comparison Slider */
+        .compare-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            overflow: hidden;
+            border-radius: 0.75rem;
+            user-select: none;
+        }
+        .compare-container img {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .compare-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 50%;
+            height: 100%;
+            overflow: hidden;
+            border-right: 2px solid #10b981;
+        }
+        .compare-overlay img {
+            width: 100%;
+            max-width: none;
+        }
+        .compare-handle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 34px;
+            height: 34px;
+            border-radius: 9999px;
+            background: #10b981;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 text-sm font-medium">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+        <span id="toast-msg">Analisis citra selesai!</span>
+    </div>
+
+    <!-- Top Navbar -->
+    <nav class="bg-white/90 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-amber-500 flex items-center justify-center text-white font-bold shadow-sm">
+                    M
+                </div>
+                <div>
+                    <span class="font-bold text-lg tracking-tight text-slate-900">MangoVision<span class="text-emerald-600">AI</span></span>
+                    <span class="hidden sm:inline-block ml-2 text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Interactive Vision Lab</span>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                Model Siap (517 Fitur)
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+
+        <!-- KPI Summary Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:border-emerald-300 transition">
+                <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Analisis Citra</p>
+                <div class="mt-2 flex items-baseline justify-between">
+                    <h3 id="kpi-total" class="text-3xl font-extrabold text-slate-900">{{ total_scans }}</h3>
+                    <span class="text-xs font-medium text-slate-500">Sampel Buah</span>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:border-emerald-300 transition">
+                <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Rata-Rata Confidence</p>
+                <div class="mt-2 flex items-baseline justify-between">
+                    <h3 id="kpi-conf" class="text-3xl font-extrabold text-emerald-600">{{ avg_conf }}%</h3>
+                    <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">Skor Model</span>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:border-amber-300 transition">
+                <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Status Matang</p>
+                <div class="mt-2 flex items-baseline justify-between">
+                    <h3 id="kpi-matang" class="text-3xl font-extrabold text-amber-500">{{ count_matang }}</h3>
+                    <span class="text-xs font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">Optimal</span>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:border-rose-300 transition">
+                <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Mentah / Busuk</p>
+                <div class="mt-2 flex items-baseline justify-between">
+                    <h3 class="text-3xl font-extrabold text-slate-800">
+                        <span id="kpi-mentah">{{ count_mentah }}</span>
+                        <span class="text-base font-normal text-slate-400">/</span>
+                        <span id="kpi-busuk" class="text-rose-600">{{ count_busuk }}</span>
+                    </h3>
+                    <span class="text-xs font-medium text-slate-500">Mentah / Busuk</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Workspace Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Left Column: Interactive Drag & Drop + Live Scanner Preview -->
+            <div class="lg:col-span-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-base font-bold text-slate-900">Scanner Citra Buah</h2>
+                        <button type="button" id="reset-btn" onclick="resetUpload()" class="hidden text-xs font-semibold text-rose-600 hover:underline">Ganti Foto</button>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-1">Tarik & lepas foto mangga ke kotak di bawah untuk memulai pemindaian.</p>
+
+                    <form id="upload-form" class="mt-4 space-y-4">
+                        {% csrf_token %}
+                        <div id="drop-zone" class="relative flex flex-col items-center justify-center w-full h-64 border-2 border-dashed border-slate-300 rounded-2xl cursor-pointer bg-slate-50/70 hover:bg-emerald-50/40 hover:border-emerald-400 transition overflow-hidden">
+                            
+                            <!-- Placeholder saat belum ada foto -->
+                            <div id="upload-placeholder" class="flex flex-col items-center justify-center text-center px-4">
+                                <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-3">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                                    </svg>
+                                </div>
+                                <p class="text-sm font-semibold text-slate-700">Klik atau Drag & Drop foto</p>
+                                <p class="text-xs text-slate-400 mt-1">Mendukung JPG, PNG, WEBP</p>
+                            </div>
+
+                            <!-- Live Image Preview + Laser Scanner Overlay -->
+                            <img id="preview-img" class="hidden w-full h-full object-cover" alt="Preview">
+                            <div id="scanner-overlay" class="hidden absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] flex flex-col items-center justify-end p-4">
+                                <div class="scanner-line"></div>
+                                <span id="scan-step-text" class="text-xs font-semibold text-emerald-300 bg-slate-900/90 px-3 py-1.5 rounded-full border border-emerald-500/40 shadow">
+                                    Menginisialisasi OpenCV...
+                                </span>
+                            </div>
+
+                            <input id="mango_image" name="mango_image" type="file" accept="image/*" required class="hidden">
+                        </div>
+
+                        <button type="submit" id="submit-btn" class="w-full py-3.5 px-4 bg-slate-900 hover:bg-emerald-600 disabled:bg-slate-400 text-white font-semibold text-sm rounded-xl shadow-sm transition duration-200 flex items-center justify-center gap-2">
+                            <span id="btn-text">Mulai Analisis Citra</span>
+                            <svg id="btn-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Pipeline Progress Pills -->
+                <div class="mt-5 pt-4 border-t border-slate-100">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Pipeline Ekstraksi Fitur</p>
+                    <div class="grid grid-cols-3 gap-1.5 text-center text-[11px] font-medium">
+                        <div id="pipe-1" class="py-1.5 px-2 rounded-lg bg-slate-100 text-slate-500 transition">1. LAB Mask</div>
+                        <div id="pipe-2" class="py-1.5 px-2 rounded-lg bg-slate-100 text-slate-500 transition">2. HSV Hist</div>
+                        <div id="pipe-3" class="py-1.5 px-2 rounded-lg bg-slate-100 text-slate-500 transition">3. GLCM + RF</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Interactive Result & Before/After Slider -->
+            <div class="lg:col-span-8 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                <div id="empty-state" class="{% if latest %}hidden{% endif %} h-full min-h-[340px] flex flex-col items-center justify-center text-center text-slate-400">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center mb-3 text-slate-400">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                    </div>
+                    <p class="text-sm font-semibold text-slate-600">Menunggu Sampel Citra</p>
+                    <p class="text-xs mt-1 max-w-sm">Unggah foto mangga di panel kiri untuk melihat perbandingan interaktif segmentasi LAB dan grafik probabilitas.</p>
+                </div>
+
+                <div id="result-panel" class="{% if not latest %}hidden{% endif %} space-y-5">
+                    <!-- Header Hasil -->
+                    <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                        <div>
+                            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Hasil Klasifikasi AI</span>
+                            <div class="flex items-center gap-3 mt-1">
+                                <h2 id="res-label" class="text-2xl font-extrabold uppercase text-slate-900">
+                                    {% if latest %}{{ latest.predicted_label }}{% endif %}
+                                </h2>
+                                <span id="res-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                                    Terdeteksi
+                                </span>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-xs text-slate-400 block">Confidence Score</span>
+                            <span id="res-conf" class="text-3xl font-extrabold text-emerald-600">
+                                {% if latest %}{{ latest.confidence }}%{% endif %}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Interactive Comparison Slider + Chart -->
+                    <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+                        <!-- Before/After Interactive Slider -->
+                        <div class="md:col-span-5 space-y-2">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="font-semibold text-slate-600">Geser Perbandingan Segmentasi</span>
+                                <span class="text-[11px] text-emerald-600 font-medium">RGB ↔ LAB</span>
+                            </div>
+                            <div class="compare-container border border-slate-200 shadow-inner bg-slate-900" id="compare-box">
+                                <!-- Background: Hasil Segmentasi -->
+                                <img id="img-segmented" src="{% if latest and latest.segmented_image %}{{ latest.segmented_image.url }}{% endif %}" alt="Segmentasi">
+                                <!-- Foreground: Gambar Asli (dipotong sesuai slider) -->
+                                <div class="compare-overlay" id="compare-overlay">
+                                    <img id="img-original" src="{% if latest %}{{ latest.original_image.url }}{% endif %}" alt="Asli">
+                                </div>
+                                <div class="compare-handle" id="compare-handle">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8 9l4-4 4 4m0 6l-4 4-4-4" transform="rotate(90 12 12)"></path></svg>
+                                </div>
+                                <input type="range" min="0" max="100" value="50" id="compare-slider" class="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize z-20">
+                            </div>
+                        </div>
+
+                        <!-- Probabilitas Chart + GLCM Metrics -->
+                        <div class="md:col-span-7 space-y-4">
+                            <div>
+                                <span class="text-xs font-semibold text-slate-600 block mb-2">Distribusi Probabilitas Kelas (%)</span>
+                                <div class="h-44 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                                    <canvas id="probChart"></canvas>
+                                </div>
+                            </div>
+
+                            <!-- Metrik Tekstur GLCM -->
+                            <div id="glcm-box" class="grid grid-cols-3 gap-2.5 pt-1">
+                                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-center">
+                                    <span class="text-[10px] font-semibold uppercase text-slate-400 block">GLCM Contrast</span>
+                                    <span id="glcm-contrast" class="text-sm font-bold text-slate-800">-</span>
+                                </div>
+                                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-center">
+                                    <span class="text-[10px] font-semibold uppercase text-slate-400 block">Homogeneity</span>
+                                    <span id="glcm-homogeneity" class="text-sm font-bold text-slate-800">-</span>
+                                </div>
+                                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-center">
+                                    <span class="text-[10px] font-semibold uppercase text-slate-400 block">Texture Energy</span>
+                                    <span id="glcm-energy" class="text-sm font-bold text-slate-800">-</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Section: Distribution Chart + Live History Table -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-4 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                <h3 class="text-base font-bold text-slate-900">Proporsi Kematangan</h3>
+                <p class="text-xs text-slate-500 mb-4">Akumulasi sampel yang telah dipindai</p>
+                <div class="h-56 flex items-center justify-center">
+                    <canvas id="distChart"></canvas>
+                </div>
+            </div>
+
+            <div class="lg:col-span-8 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Riwayat Pemindaian</h3>
+                        <p class="text-xs text-slate-500">Klik baris untuk memuat ulang perbandingan citranya</p>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                <th class="py-3 px-2">Citra</th>
+                                <th class="py-3 px-2">Prediksi</th>
+                                <th class="py-3 px-2">Confidence</th>
+                                <th class="py-3 px-2">Probabilitas (M / Mt / B)</th>
+                                <th class="py-3 px-2 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-tbody" class="divide-y divide-slate-100 text-sm">
+                            {% for item in history %}
+                            <tr id="row-{{ item.id }}" class="hover:bg-emerald-50/40 cursor-pointer transition"
+                                onclick="loadHistoryItem('{{ item.predicted_label }}', {{ item.confidence }}, '{{ item.original_image.url }}', '{% if item.segmented_image %}{{ item.segmented_image.url }}{% endif %}', {{ item.prob_mentah }}, {{ item.prob_matang }}, {{ item.prob_busuk }})">
+                                <td class="py-2.5 px-2">
+                                    <img src="{{ item.original_image.url }}" class="w-10 h-10 rounded-lg object-cover border border-slate-200">
+                                </td>
+                                <td class="py-2.5 px-2 font-bold uppercase text-slate-800">{{ item.predicted_label }}</td>
+                                <td class="py-2.5 px-2 font-bold text-emerald-600">{{ item.confidence }}%</td>
+                                <td class="py-2.5 px-2 text-xs text-slate-500">
+                                    {{ item.prob_mentah }}% • {{ item.prob_matang }}% • {{ item.prob_busuk }}%
+                                </td>
+                                <td class="py-2.5 px-2 text-right" onclick="event.stopPropagation()">
+                                    <button onclick="deleteRow({{ item.id }})" class="text-xs text-slate-400 hover:text-rose-600 px-2 py-1 rounded transition">Hapus</button>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr id="empty-row">
+                                <td colspan="5" class="py-8 text-center text-xs text-slate-400">Belum ada riwayat pengujian.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // 1. Inisialisasi Chart.js (Global Instance agar bisa di-update real-time)
+        const probCtx = document.getElementById('probChart').getContext('2d');
+        const probChart = new Chart(probCtx, {
+            type: 'bar',
+            data: {
+                labels: ['Mentah', 'Matang', 'Busuk'],
+                datasets: [{
+                    label: 'Probabilitas (%)',
+                    data: [{% if latest %}{{ latest.prob_mentah }}, {{ latest.prob_matang }}, {{ latest.prob_busuk }}{% else %}0, 0, 0{% endif %}],
+                    backgroundColor: ['#10b981', '#f59e0b', '#f43f5e'],
+                    borderRadius: 8,
+                    barThickness: 32
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { beginAtZero: true, max: 100, grid: { color: '#e2e8f0' } },
+                    x: { grid: { display: false } }
+                }
+            }
+        });
+
+        const distCtx = document.getElementById('distChart').getContext('2d');
+        const distChart = new Chart(distCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Mentah', 'Matang', 'Busuk'],
+                datasets: [{
+                    data: [{{ count_mentah }}, {{ count_matang }}, {{ count_busuk }}],
+                    backgroundColor: ['#10b981', '#f59e0b', '#f43f5e'],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '72%',
+                plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, padding: 16 } } }
+            }
+        });
+
+        // 2. Interactive Before/After Image Comparison Slider
+        const slider = document.getElementById('compare-slider');
+        const overlay = document.getElementById('compare-overlay');
+        const handle = document.getElementById('compare-handle');
+        const compareBox = document.getElementById('compare-box');
+        const imgOriginal = document.getElementById('img-original');
+
+        function syncCompareWidth() {
+            if (compareBox && imgOriginal) {
+                imgOriginal.style.width = compareBox.offsetWidth + 'px';
+            }
+        }
+        window.addEventListener('resize', syncCompareWidth);
+        syncCompareWidth();
+
+        slider.addEventListener('input', (e) => {
+            const val = e.target.value + '%';
+            overlay.style.width = val;
+            handle.style.left = val;
+            syncCompareWidth();
+        });
+
+        // 3. Drag & Drop + Live Preview sebelum Analisis
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('mango_image');
+        const previewImg = document.getElementById('preview-img');
+        const placeholder = document.getElementById('upload-placeholder');
+        const resetBtn = document.getElementById('reset-btn');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('border-emerald-500', 'bg-emerald-50/50');
+        });
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('border-emerald-500', 'bg-emerald-50/50');
+        });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-emerald-500', 'bg-emerald-50/50');
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                showPreview(e.dataTransfer.files[0]);
+            }
+        });
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length) showPreview(fileInput.files[0]);
+        });
+
+        function showPreview(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                previewImg.src = e.target.result;
+                previewImg.classList.remove('hidden');
+                placeholder.classList.add('hidden');
+                resetBtn.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function resetUpload() {
+            fileInput.value = '';
+            previewImg.classList.add('hidden');
+            placeholder.classList.remove('hidden');
+            resetBtn.classList.add('hidden');
+        }
+
+        // 4. AJAX Submit dengan Animasi Scanner & Tahapan Pipeline
+        const form = document.getElementById('upload-form');
+        const scannerOverlay = document.getElementById('scanner-overlay');
+        const scanStepText = document.getElementById('scan-step-text');
+        const submitBtn = document.getElementById('submit-btn');
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!fileInput.files.length) return;
+
+            // Aktifkan animasi scanner & pipeline
+            scannerOverlay.classList.remove('hidden');
+            submitBtn.disabled = true;
+            document.getElementById('btn-text').innerText = 'Memindai Citra...';
+
+            const steps = [
+                { id: 'pipe-1', text: '1/3 Segmentasi Ruang Warna CIE LAB...' },
+                { id: 'pipe-2', text: '2/3 Ekstraksi Histogram Warna HSV...' },
+                { id: 'pipe-3', text: '3/3 Analisis Tekstur GLCM & Prediksi...' }
+            ];
+
+            let stepIdx = 0;
+            const stepTimer = setInterval(() => {
+                if (stepIdx < steps.length) {
+                    scanStepText.innerText = steps[stepIdx].text;
+                    document.getElementById(steps[stepIdx].id).className = 'py-1.5 px-2 rounded-lg bg-emerald-100 text-emerald-800 font-bold transition';
+                    stepIdx++;
+                }
+            }, 350);
+
+            const formData = new FormData(form);
+            try {
+                const response = await fetch('', { method: 'POST', body: formData });
+                const res = await response.json();
+
+                clearInterval(stepTimer);
+                if (res.status === 'success') {
+                    const d = res.data;
+                    const k = res.kpi;
+
+                    // Tampilkan panel hasil & update data
+                    document.getElementById('empty-state').classList.add('hidden');
+                    document.getElementById('result-panel').classList.remove('hidden');
+
+                    loadHistoryItem(d.label, d.confidence, d.original_url, d.segmented_url, d.prob_mentah, d.prob_matang, d.prob_busuk);
+
+                    // Update GLCM metrics
+                    document.getElementById('glcm-contrast').innerText = d.glcm.contrast;
+                    document.getElementById('glcm-homogeneity').innerText = d.glcm.homogeneity;
+                    document.getElementById('glcm-energy').innerText = d.glcm.energy;
+
+                    // Update KPI Cards
+                    document.getElementById('kpi-total').innerText = k.total_scans;
+                    document.getElementById('kpi-conf').innerText = k.avg_conf + '%';
+                    document.getElementById('kpi-matang').innerText = k.count_matang;
+                    document.getElementById('kpi-mentah').innerText = k.count_mentah;
+                    document.getElementById('kpi-busuk').innerText = k.count_busuk;
+
+                    // Update Doughnut Chart
+                    distChart.data.datasets[0].data = [k.count_mentah, k.count_matang, k.count_busuk];
+                    distChart.update();
+
+                    // Tambahkan baris baru di tabel riwayat paling atas
+                    const emptyRow = document.getElementById('empty-row');
+                    if (emptyRow) emptyRow.remove();
+
+                    const tbody = document.getElementById('history-tbody');
+                    const newRow = `
+                        <tr id="row-${d.id}" class="bg-emerald-50/60 hover:bg-emerald-50 cursor-pointer transition"
+                            onclick="loadHistoryItem('${d.label}', ${d.confidence}, '${d.original_url}', '${d.segmented_url}', ${d.prob_mentah}, ${d.prob_matang}, ${d.prob_busuk})">
+                            <td class="py-2.5 px-2"><img src="${d.original_url}" class="w-10 h-10 rounded-lg object-cover border border-slate-200"></td>
+                            <td class="py-2.5 px-2 font-bold uppercase text-slate-800">${d.label}</td>
+                            <td class="py-2.5 px-2 font-bold text-emerald-600">${d.confidence}%</td>
+                            <td class="py-2.5 px-2 text-xs text-slate-500">${d.prob_mentah}% • ${d.prob_matang}% • ${d.prob_busuk}%</td>
+                            <td class="py-2.5 px-2 text-right" onclick="event.stopPropagation()">
+                                <button onclick="deleteRow(${d.id})" class="text-xs text-slate-400 hover:text-rose-600 px-2 py-1 rounded transition">Hapus</button>
+                            </td>
+                        </tr>`;
+                    tbody.insertAdjacentHTML('afterbegin', newRow);
+
+                    showToast(`Terdeteksi: ${d.label.toUpperCase()} (${d.confidence}%)`);
+                }
+            } catch (err) {
+                alert('Terjadi kesalahan saat memproses citra.');
+            } finally {
+                scannerOverlay.classList.add('hidden');
+                submitBtn.disabled = false;
+                document.getElementById('btn-text').innerText = 'Mulai Analisis Citra';
+                ['pipe-1', 'pipe-2', 'pipe-3'].forEach(id => {
+                    document.getElementById(id).className = 'py-1.5 px-2 rounded-lg bg-slate-100 text-slate-500 transition';
+                });
+            }
+        });
+
+        // 5. Fungsi Muat Item Riwayat ke Panel Utama
+        function loadHistoryItem(label, conf, origUrl, segUrl, pMentah, pMatang, pBusuk) {
+            document.getElementById('res-label').innerText = label;
+            document.getElementById('res-conf').innerText = conf + '%';
+            document.getElementById('img-original').src = origUrl;
+            document.getElementById('img-segmented').src = segUrl;
+
+            const badge = document.getElementById('res-badge');
+            const low = label.toLowerCase();
+            if (low === 'matang' || low === 'ripe') {
+                badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800';
+                badge.innerText = 'Matang Optimal';
+            } else if (low === 'mentah' || low === 'unripe') {
+                badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800';
+                badge.innerText = 'Belum Matang';
+            } else {
+                badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800';
+                badge.innerText = 'Terlalu Matang / Busuk';
+            }
+
+            probChart.data.datasets[0].data = [pMentah, pMatang, pBusuk];
+            probChart.update();
+            setTimeout(syncCompareWidth, 100);
+        }
+
+        // 6. Hapus Riwayat via AJAX
+        async function deleteRow(id) {
+            const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
+            const res = await fetch(`/delete/${id}/`, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrf }
+            });
+            if (res.ok) {
+                document.getElementById(`row-${id}`).remove();
+                showToast('Riwayat berhasil dihapus.');
+            }
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').innerText = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 3200);
+        }
+    </script>
+</body>
+</html>
